@@ -1,0 +1,15 @@
+node_modules/
+.next/
+venv/
+ffmpeg/
+uploads/*
+!uploads/.gitkeep
+logs/*
+!logs/.gitkeep
+.env.local
+python/models/*
+!python/models/.gitkeep
+*.pyc
+__pycache__/
+tsconfig.tsbuildinfo
+.claude/settings.local.json
