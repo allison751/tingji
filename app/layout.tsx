@@ -1,21 +1,51 @@
-import type { Metadata } from "next";
+"use client";
+
+import { useState } from "react";
+import { usePathname } from "next/navigation";
 import { ToastProvider } from "@/components/Toast";
+import Sidebar from "@/components/Sidebar";
 import "./globals.css";
 
-export const metadata: Metadata = {
-  title: "听记 - 录音转文字 & AI 总结",
-  description: "录音转文字，AI 自动总结",
-};
+const FULL_LAYOUT_PAGES = ["/", "/recording", "/summary", "/settings"];
 
 export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const pathname = usePathname();
+
+  const isRecordDetail = pathname.startsWith("/record/");
+  const showSidebar = FULL_LAYOUT_PAGES.includes(pathname) || isRecordDetail;
+
   return (
-    <html lang="zh-CN">
-      <body className="min-h-screen bg-white text-gray-900 antialiased">
-        <ToastProvider>{children}</ToastProvider>
+    <html lang="zh-CN" className="bg-[#f8f9fb]">
+      <body className="min-h-screen text-gray-900 antialiased">
+        <ToastProvider>
+          <div className="flex min-h-screen">
+            {showSidebar && (
+              <Sidebar
+                collapsed={sidebarCollapsed}
+                onToggle={() => setSidebarCollapsed((v) => !v)}
+              />
+            )}
+            <main
+              className="flex-1 transition-all duration-300"
+              style={{
+                marginLeft: showSidebar
+                  ? sidebarCollapsed
+                    ? "60px"
+                    : "260px"
+                  : "0",
+              }}
+            >
+              <div className="mx-auto h-full max-w-[1600px] p-6">
+                {children}
+              </div>
+            </main>
+          </div>
+        </ToastProvider>
       </body>
     </html>
   );

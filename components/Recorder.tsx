@@ -1,7 +1,11 @@
 "use client";
 
 import { useEffect, useRef } from "react";
+import { motion, AnimatePresence } from "framer-motion";
+import { Mic, MicOff, Pause, Play, Square, RotateCcw } from "lucide-react";
 import { useRecorder } from "@/hooks/useRecorder";
+import AnimatedWaveform from "./AnimatedWaveform";
+import LiveBadge from "./LiveBadge";
 
 interface RecorderProps {
   onComplete?: (blob: Blob, duration: number) => void;
@@ -9,11 +13,11 @@ interface RecorderProps {
 }
 
 const statusLabels: Record<string, string> = {
-  idle: "准备录音",
-  recording: "🔴 录音中",
-  paused: "⏸ 已暂停",
+  idle: "准备就绪",
+  recording: "正在录音",
+  paused: "已暂停",
   processing: "处理中...",
-  completed: "✅ 录音完成",
+  completed: "录音完成",
 };
 
 export default function Recorder({ onComplete, onBack }: RecorderProps) {
@@ -36,120 +40,206 @@ export default function Recorder({ onComplete, onBack }: RecorderProps) {
   const elapsedRef = useRef(elapsed);
   elapsedRef.current = elapsed;
 
-  // 录音完成时通知父组件
   useEffect(() => {
     if (recordingState === "completed" && audioBlob && onCompleteRef.current) {
       onCompleteRef.current(audioBlob, elapsedRef.current);
     }
   }, [recordingState, audioBlob]);
 
-  const handleStop = () => {
-    stopRecording();
-  };
+  const isRecording = recordingState === "recording";
+  const isPaused = recordingState === "paused";
+  const isProcessing = recordingState === "processing";
 
   return (
-    <div className="rounded-xl border bg-white p-8 text-center">
-      {/* 计时器 */}
-      <div className="mb-6">
-        <p className="font-mono text-5xl tabular-nums tracking-tight">
+    <div className="card p-8">
+      {/* Timer display */}
+      <div className="relative mb-8 flex flex-col items-center">
+        {/* Waveform for recording state */}
+        <AnimatePresence>
+          {(isRecording || isPaused) && (
+            <motion.div
+              initial={{ opacity: 0, height: 0 }}
+              animate={{ opacity: 1, height: "auto" }}
+              exit={{ opacity: 0, height: 0 }}
+              className="mb-6 overflow-hidden"
+            >
+              <AnimatedWaveform active={isRecording} bars={20} />
+            </motion.div>
+          )}
+        </AnimatePresence>
+
+        {/* Timer — no key, no layout animation, tabular-nums keeps width stable */}
+        <p className="font-mono text-6xl font-light tabular-nums tracking-tighter text-gray-900">
           {formatTime(elapsed)}
         </p>
-        <p className="mt-2 text-sm text-gray-500">
-          {statusLabels[recordingState]}
-        </p>
+
+        {/* Status badge */}
+        <div className="mt-3 flex items-center gap-2">
+          {isRecording && <LiveBadge />}
+          {!isRecording && !isProcessing && (
+            <span className="text-sm text-gray-500">
+              {statusLabels[recordingState]}
+            </span>
+          )}
+          {isProcessing && (
+            <span className="inline-flex items-center gap-2 text-sm text-brand-600">
+              <span className="h-3 w-3 animate-spin rounded-full border-2 border-brand-300 border-t-brand-600" />
+              {statusLabels[recordingState]}
+            </span>
+          )}
+        </div>
       </div>
 
-      {/* 错误提示 */}
-      {error && (
-        <div className="mb-4 rounded-lg border border-red-200 bg-red-50 px-4 py-2">
-          <p className="text-sm text-red-600">{error}</p>
-        </div>
-      )}
+      {/* Error */}
+      <AnimatePresence>
+        {error && (
+          <motion.div
+            initial={{ opacity: 0, y: -4 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0 }}
+            className="mb-6 rounded-xl border border-red-200 bg-red-50 px-4 py-3"
+          >
+            <p className="text-sm text-red-600">{error}</p>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {/* 音频回放 */}
-      {audioUrl && recordingState === "completed" && (
-        <div className="mb-6">
-          <audio controls className="mx-auto h-10 w-full max-w-sm">
-            <source src={audioUrl} type="audio/webm" />
-          </audio>
-          <p className="mt-1 text-xs text-gray-400">
-            录音时长: {formatTime(elapsed)}
-          </p>
-        </div>
-      )}
+      {/* Audio playback */}
+      <AnimatePresence>
+        {audioUrl && recordingState === "completed" && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            className="mb-6 overflow-hidden"
+          >
+            <div className="rounded-xl bg-gray-50 p-4">
+              <audio controls className="mx-auto h-9 w-full max-w-sm">
+                <source src={audioUrl} type="audio/webm" />
+              </audio>
+              <p className="mt-2 text-center text-xs text-gray-500">
+                录音时长: {formatTime(elapsed)}
+              </p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
-      {/* 控制按钮 */}
+      {/* Controls */}
       <div className="flex items-center justify-center gap-3">
-        {recordingState === "idle" && (
-          <div className="flex gap-3">
-            {onBack && (
+        <AnimatePresence>
+          {/* Idle */}
+          {recordingState === "idle" && (
+            <motion.div
+              key="idle"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="flex gap-3"
+            >
+              {onBack && (
+                <button
+                  onClick={onBack}
+                  className="rounded-xl border border-gray-200 px-5 py-3 text-sm font-medium text-gray-600 transition-all hover:bg-gray-50 hover:border-gray-300"
+                >
+                  返回
+                </button>
+              )}
               <button
-                onClick={onBack}
-                className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50"
+                onClick={startRecording}
+                className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-6 py-3 text-sm font-medium text-white transition-all hover:bg-brand-500 hover:shadow-glow active:scale-[0.98]"
               >
-                返回
+                <Mic size={17} />
+                开始录音
               </button>
-            )}
-            <button
-              onClick={startRecording}
-              className="rounded-lg bg-black px-6 py-3 text-white hover:bg-gray-800"
-            >
-              开始录音
-            </button>
-          </div>
-        )}
+            </motion.div>
+          )}
 
-        {recordingState === "recording" && (
-          <>
-            <button
-              onClick={pauseRecording}
-              className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50"
+          {/* Recording */}
+          {recordingState === "recording" && (
+            <motion.div
+              key="recording"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="flex gap-3"
             >
-              暂停
-            </button>
-            <button
-              onClick={handleStop}
-              className="rounded-lg bg-red-600 px-6 py-3 text-white hover:bg-red-700"
-            >
-              结束录音
-            </button>
-          </>
-        )}
+              <button
+                onClick={pauseRecording}
+                className="inline-flex items-center gap-2 rounded-xl border border-gray-200 px-5 py-3 text-sm font-medium text-gray-700 transition-all hover:bg-gray-50"
+              >
+                <Pause size={17} />
+                暂停
+              </button>
+              <button
+                onClick={stopRecording}
+                className="inline-flex items-center gap-2 rounded-xl bg-red-500 px-6 py-3 text-sm font-medium text-white transition-all hover:bg-red-600 active:scale-[0.98]"
+              >
+                <Square size={17} fill="currentColor" />
+                结束录音
+              </button>
+            </motion.div>
+          )}
 
-        {recordingState === "paused" && (
-          <>
-            <button
-              onClick={resumeRecording}
-              className="rounded-lg bg-black px-4 py-2 text-sm text-white hover:bg-gray-800"
+          {/* Paused */}
+          {recordingState === "paused" && (
+            <motion.div
+              key="paused"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="flex gap-3"
             >
-              继续录音
-            </button>
-            <button
-              onClick={handleStop}
-              className="rounded-lg bg-red-600 px-6 py-3 text-white hover:bg-red-700"
-            >
-              结束录音
-            </button>
-          </>
-        )}
+              <button
+                onClick={resumeRecording}
+                className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-5 py-3 text-sm font-medium text-white transition-all hover:bg-brand-500 active:scale-[0.98]"
+              >
+                <Play size={17} fill="currentColor" />
+                继续录音
+              </button>
+              <button
+                onClick={stopRecording}
+                className="inline-flex items-center gap-2 rounded-xl bg-red-500 px-6 py-3 text-sm font-medium text-white transition-all hover:bg-red-600 active:scale-[0.98]"
+              >
+                <Square size={17} fill="currentColor" />
+                结束
+              </button>
+            </motion.div>
+          )}
 
-        {recordingState === "processing" && (
-          <div className="flex flex-col items-center gap-2 py-4">
-            <div className="h-6 w-6 animate-spin rounded-full border-2 border-gray-300 border-t-black" />
-            <p className="text-sm text-gray-500">正在保存录音...</p>
-          </div>
-        )}
-
-        {recordingState === "completed" && (
-          <div className="flex gap-3">
-            <button
-              onClick={resetRecording}
-              className="rounded-lg border border-gray-300 px-4 py-2 text-sm hover:bg-gray-50"
+          {/* Processing */}
+          {recordingState === "processing" && (
+            <motion.div
+              key="processing"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="flex flex-col items-center gap-3 py-4"
             >
-              重新录音
-            </button>
-          </div>
-        )}
+              <div className="h-8 w-8 animate-spin rounded-full border-[3px] border-gray-200 border-t-brand-600" />
+              <p className="text-sm text-gray-500">正在保存录音...</p>
+            </motion.div>
+          )}
+
+          {/* Completed */}
+          {recordingState === "completed" && (
+            <motion.div
+              key="completed"
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              className="flex gap-3"
+            >
+              <button
+                onClick={resetRecording}
+                className="inline-flex items-center gap-2 rounded-xl border border-gray-200 px-5 py-3 text-sm font-medium text-gray-600 transition-all hover:bg-gray-50"
+              >
+                <RotateCcw size={17} />
+                重新录音
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
       </div>
     </div>
   );

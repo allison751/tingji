@@ -1,3 +1,113 @@
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
+
+/* ========== Design Tokens ========== */
+:root {
+  --sidebar-width: 260px;
+  --ai-panel-width: 380px;
+  --header-height: 56px;
+}
+
+/* ========== Base ========== */
+@layer base {
+  body {
+    @apply text-gray-900 antialiased;
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+}
+
+/* ========== Components ========== */
+@layer components {
+  /* Glass panel */
+  .glass {
+    @apply bg-white/80 backdrop-blur-xl border border-black/5 shadow-panel;
+  }
+  .glass-dark {
+    @apply bg-sidebar/80 backdrop-blur-xl border border-white/5;
+  }
+
+  /* Card */
+  .card {
+    @apply rounded-2xl bg-white shadow-card border border-black/5 transition-all duration-200;
+  }
+  .card-hover {
+    @apply card hover:shadow-card-hover hover:border-black/10 cursor-pointer;
+  }
+  .card-active {
+    @apply card border-brand-500/30 shadow-glow bg-brand-50/50;
+  }
+
+  /* Gradient text */
+  .gradient-text {
+    @apply bg-gradient-to-r from-brand-600 to-brand-400 bg-clip-text text-transparent;
+  }
+
+  /* Section title */
+  .section-title {
+    @apply text-xs font-semibold uppercase tracking-wider text-gray-400;
+  }
+}
+
+/* ========== Utilities ========== */
+@layer utilities {
+  /* Scrollbar */
+  .scrollbar-thin {
+    scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  .scrollbar-thin:hover {
+    scrollbar-color: rgba(0, 0, 0, 0.12) transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar {
+    width: 5px;
+  }
+  .scrollbar-thin::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  .scrollbar-thin::-webkit-scrollbar-thumb {
+    background: transparent;
+    border-radius: 10px;
+  }
+  .scrollbar-thin:hover::-webkit-scrollbar-thumb {
+    background: rgba(0, 0, 0, 0.12);
+    border-radius: 10px;
+  }
+
+  /* Shimmer skeleton */
+  .skeleton {
+    @apply relative overflow-hidden rounded-lg bg-gray-100;
+  }
+  .skeleton::after {
+    content: "";
+    @apply absolute inset-0;
+    background: linear-gradient(
+      90deg,
+      transparent 0%,
+      rgba(0, 0, 0, 0.04) 40%,
+      rgba(0, 0, 0, 0.06) 50%,
+      rgba(0, 0, 0, 0.04) 60%,
+      transparent 100%
+    );
+    animation: shimmer 2s infinite;
+    background-size: 200% 100%;
+  }
+
+  /* Hide scrollbar completely */
+  .scrollbar-none {
+    -ms-overflow-style: none;
+    scrollbar-width: none;
+  }
+  .scrollbar-none::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+/* ========== Third-party overrides ========== */
+
+/* Smooth focus rings */
+*:focus-visible {
+  @apply outline-none ring-2 ring-brand-500/40 ring-offset-2 ring-offset-transparent;
+}

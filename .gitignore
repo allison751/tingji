@@ -13,3 +13,4 @@ python/models/*
 __pycache__/
 tsconfig.tsbuildinfo
 .claude/settings.local.json
+test-audio/
