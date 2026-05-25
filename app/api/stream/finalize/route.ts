@@ -1,9 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { spawn } from "child_process";
 import path from "path";
 import fs from "fs";
 import { getSession, saveSession, deleteSession } from "../session.store";
 import { LOG_PREFIX } from "@/lib/constants";
+import { diarize } from "@/services/whisperPool";
 import type { TranscriptSegment } from "@/types/recording";
 
 export async function POST(request: NextRequest) {
@@ -67,18 +67,18 @@ export async function POST(request: NextRequest) {
     let speakerCount = 1;
 
     try {
-      const diarizeResult = await runDiarization(audioFile, session.language);
-      if (diarizeResult.segments.length > 0) {
-        diarizedSegments = diarizeResult.segments;
-        finalText = diarizeResult.fullText || session.fullText;
-        speakerCount = diarizeResult.speakerCount || 1;
+      const dResult = await diarize(audioFile, session.language);
+      if (dResult.success && dResult.segments.length > 0) {
+        diarizedSegments = dResult.segments as TranscriptSegment[];
+        finalText = dResult.fullText || session.fullText;
+        speakerCount = dResult.speakerCount || 1;
+      } else if (!dResult.success) {
+        console.error(`[STREAM] Diarization failed: ${dResult.error}`);
+        diarizedSegments = session.segments.map((seg) => ({ ...seg, isPartial: false }));
       }
     } catch (err) {
-      console.error(`[STREAM] Diarization failed, using incremental results:`, err);
-      diarizedSegments = session.segments.map((seg) => ({
-        ...seg,
-        isPartial: false,
-      }));
+      console.error(`[STREAM] Diarization error, using incremental results:`, err);
+      diarizedSegments = session.segments.map((seg) => ({ ...seg, isPartial: false }));
     }
 
     session.fullText = finalText || session.fullText;
@@ -110,72 +110,3 @@ export async function POST(request: NextRequest) {
   }
 }
 
-interface DiarizeOutput {
-  segments: TranscriptSegment[];
-  fullText: string;
-  duration: number;
-  speakerCount: number;
-}
-
-function runDiarization(filePath: string, language: string): Promise<DiarizeOutput> {
-  return new Promise((resolve, reject) => {
-    const pythonPath = path.join(process.cwd(), "venv", "Scripts", "python.exe");
-    const scriptPath = path.join(process.cwd(), "python", "simple_diarize.py");
-    const lang = language === "auto" ? "auto" : language;
-
-    const pythonProcess = spawn(pythonPath, [scriptPath, filePath, lang], {
-      stdio: ["ignore", "pipe", "pipe"],
-    });
-
-    pythonProcess.stdout.setEncoding("utf-8");
-    pythonProcess.stderr.setEncoding("utf-8");
-    let stdoutData = "";
-    let stderrData = "";
-
-    pythonProcess.stdout.on("data", (data: string) => { stdoutData += data; });
-    pythonProcess.stderr.on("data", (data: string) => { stderrData += data; });
-
-    // Longer timeout for full audio diarization (2 minutes)
-    const timer = setTimeout(() => {
-      pythonProcess.kill();
-      console.error(`[STREAM] Diarization timeout. stderr so far: ${stderrData.slice(0, 300)}`);
-      reject(new Error("Diarization 超时"));
-    }, 120_000);
-
-    pythonProcess.on("error", (err) => {
-      clearTimeout(timer);
-      console.error(`[STREAM] Python process error:`, err);
-      reject(new Error(`无法启动 Python 进程: ${err.message}`));
-    });
-
-    pythonProcess.on("close", (code: number | null) => {
-      clearTimeout(timer);
-      console.log(`[STREAM] Python diarize exited with code ${code}`);
-      console.log(`[STREAM] stdout (${stdoutData.length} chars): ${stdoutData.slice(0, 200)}`);
-      console.log(`[STREAM] stderr (${stderrData.length} chars): ${stderrData.slice(0, 300)}`);
-
-      if (stdoutData.trim()) {
-        try {
-          const result = JSON.parse(stdoutData.trim());
-          if (result.success) {
-            resolve({
-              segments: result.segments || [],
-              fullText: result.fullText || "",
-              duration: result.duration || 0,
-              speakerCount: result.speakerCount || 1,
-            });
-            return;
-          }
-          console.error(`[STREAM] Diarization result.success=false: ${result.error || "unknown"}`);
-          reject(new Error(result.error || "Diarization failed"));
-          return;
-        } catch (parseErr) {
-          console.error(`[STREAM] JSON parse error: ${parseErr}. Raw: ${stdoutData.slice(0, 500)}`);
-        }
-      } else {
-        console.error(`[STREAM] No stdout from Python. stderr: ${stderrData.slice(0, 500)}`);
-      }
-      reject(new Error(`Diarization failed (exit=${code}, stderr=${stderrData.slice(0, 100)})`));
-    });
-  });
-}

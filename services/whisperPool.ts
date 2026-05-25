@@ -11,11 +11,34 @@ import { LOG_PREFIX } from "@/lib/constants";
 
 const IDLE_TIMEOUT = 10 * 60_000; // 10分钟无请求自动关闭进程释放内存
 const REQUEST_TIMEOUT = 30_000; // 单次转写超时
+const MAX_QUEUE = 4;            // 队列积压上限，超出时跳过最旧的请求
+
+export interface TranscribeSegment {
+  text: string;
+  start: number;
+  end: number;
+}
+
+export interface TranscribeResult {
+  transcript: string;
+  segments: TranscribeSegment[];
+  language: string;
+  duration: number;
+  isSentenceEnd: boolean;
+}
+
+const EMPTY_RESULT: TranscribeResult = {
+  transcript: "",
+  segments: [],
+  language: "",
+  duration: 0,
+  isSentenceEnd: false,
+};
 
 interface PendingRequest {
   filePath: string;
   language: string;
-  resolve: (text: string) => void;
+  resolve: (result: TranscribeResult) => void;
   timer: NodeJS.Timeout;
 }
 
@@ -49,7 +72,7 @@ function destroy(): void {
 
   if (currentRequest) {
     clearTimeout(currentRequest.timer);
-    currentRequest.resolve("");
+    currentRequest.resolve(EMPTY_RESULT);
     currentRequest = null;
   }
 
@@ -57,7 +80,7 @@ function destroy(): void {
   while (queue.length > 0) {
     const r = queue.shift()!;
     clearTimeout(r.timer);
-    r.resolve("");
+    r.resolve(EMPTY_RESULT);
   }
 
   if (process_) {
@@ -100,6 +123,7 @@ function startProcess(): Promise<void> {
     console.log("[WHISPER_POOL] Starting persistent whisper process...");
     process_ = spawn(pythonPath(), [scriptPath()], {
       stdio: ["pipe", "pipe", "pipe"],
+      env: { ...process.env, WHISPER_MODEL: process.env.WHISPER_MODEL || "small", HF_HOME: process.env.HF_HOME || "E:/hf-cache" },
     });
 
     let stdout = "";
@@ -129,10 +153,16 @@ function startProcess(): Promise<void> {
             currentRequest = null;
 
             if (msg.success && msg.transcript) {
-              req.resolve(msg.transcript);
+              req.resolve({
+                transcript: msg.transcript,
+                segments: msg.segments || [],
+                language: msg.language || "",
+                duration: msg.duration || 0,
+                isSentenceEnd: msg.isSentenceEnd || false,
+              });
             } else {
               console.log(`[WHISPER_POOL] Transcribe failed: ${msg.error || "unknown"}`);
-              req.resolve("");
+              req.resolve(EMPTY_RESULT);
             }
             processNext();
           }
@@ -165,14 +195,14 @@ function startProcess(): Promise<void> {
       // Drain current request
       if (currentRequest) {
         clearTimeout(currentRequest.timer);
-        currentRequest.resolve("");
+        currentRequest.resolve(EMPTY_RESULT);
         currentRequest = null;
       }
       // Drain queue
       while (queue.length > 0) {
         const r = queue.shift()!;
         clearTimeout(r.timer);
-        r.resolve("");
+        r.resolve(EMPTY_RESULT);
       }
     });
 
@@ -191,7 +221,7 @@ function sendRequest(filePath: string, language: string, resolve: (text: string)
   const timer = setTimeout(() => {
     console.log(`[WHISPER_POOL] Request timeout for ${filePath}`);
     currentRequest = null;
-    resolve("");
+    resolve(EMPTY_RESULT);
     // Kill and restart the process
     destroy();
     processNext();
@@ -219,7 +249,7 @@ function processNext(): void {
         const next = queue.shift();
         if (next) {
           clearTimeout(next.timer);
-          next.resolve("");
+          next.resolve(EMPTY_RESULT);
         }
         processNext();
       });
@@ -230,7 +260,7 @@ function processNext(): void {
   if (next) sendRequest(next.filePath, next.language, next.resolve);
 }
 
-export function transcribe(filePath: string, language: string): Promise<string> {
+export function transcribe(filePath: string, language: string): Promise<TranscribeResult> {
   return new Promise((resolve) => {
     resetIdleTimer();
 
@@ -255,14 +285,23 @@ export function transcribe(filePath: string, language: string): Promise<string> 
             clearTimeout(queue[idx].timer);
             queue.splice(idx, 1);
           }
-          resolve("");
+          resolve(EMPTY_RESULT);
         });
       return;
     }
 
     // Process is ready
     if (currentRequest) {
-      // Busy — queue it
+      // Busy — queue it unless backlog is too large
+      if (queue.length >= MAX_QUEUE) {
+        // Drop oldest queued request to prevent infinite backlog
+        const dropped = queue.shift();
+        if (dropped) {
+          clearTimeout(dropped.timer);
+          dropped.resolve(EMPTY_RESULT);
+          console.log(`[WHISPER_POOL] Queue overflow — dropped oldest request`);
+        }
+      }
       queue.push({ filePath, language, resolve, timer: setTimeout(() => {}, REQUEST_TIMEOUT) });
     } else {
       sendRequest(filePath, language, resolve);
@@ -273,6 +312,80 @@ export function transcribe(filePath: string, language: string): Promise<string> 
 /** Check if the persistent process is running and ready */
 export function isReady(): boolean {
   return ready_ && process_ !== null;
+}
+
+export interface DiarizeSegment {
+  id: string;
+  speaker: string;
+  text: string;
+  startTime: number;
+  endTime: number;
+  isPartial: boolean;
+}
+
+export interface DiarizeResult {
+  success: boolean;
+  segments: DiarizeSegment[];
+  fullText: string;
+  duration: number;
+  speakerCount: number;
+  error?: string;
+}
+
+/** Run speaker diarization through the persistent whisper process */
+export function diarize(filePath: string, language: string): Promise<DiarizeResult> {
+  return new Promise((resolve) => {
+    if (!process_ || !ready_) {
+      // Start process first, then retry
+      startProcess()
+        .then(() => {
+          diarize(filePath, language).then(resolve);
+        })
+        .catch(() => {
+          resolve({ success: false, segments: [], fullText: "", duration: 0, speakerCount: 0, error: "Process not ready" });
+        });
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      resolve({ success: false, segments: [], fullText: "", duration: 0, speakerCount: 0, error: "Diarization timeout" });
+    }, 120_000);
+
+    const onData = (data: string) => {
+      try {
+        const msg = JSON.parse(data.trim());
+        if (msg.success && msg.segments) {
+          clearTimeout(timer);
+          process_!.stdout?.removeListener("data", onDataWrapper);
+          resolve({
+            success: true,
+            segments: msg.segments,
+            fullText: msg.fullText,
+            duration: msg.duration,
+            speakerCount: msg.speakerCount,
+          });
+        } else if (!msg.success) {
+          clearTimeout(timer);
+          process_!.stdout?.removeListener("data", onDataWrapper);
+          resolve({ success: false, segments: [], fullText: "", duration: 0, speakerCount: 0, error: msg.error });
+        }
+      } catch {}
+    };
+
+    const onDataWrapper = (data: string) => {
+      // Collect lines and process complete JSON objects
+      buf += data;
+      const lines = buf.split("\n");
+      buf = lines.pop() || "";
+      for (const line of lines) {
+        if (line.trim()) onData(line);
+      }
+    };
+
+    let buf = "";
+    process_!.stdout?.on("data", onDataWrapper);
+    process_!.stdin!.write(JSON.stringify({ action: "diarize", file: filePath, language }) + "\n");
+  });
 }
 
 /** Shut down the persistent process (call on app shutdown) */

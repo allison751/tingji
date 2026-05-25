@@ -49,6 +49,7 @@ export function useRecorder(options: UseRecorderOptions = {}): UseRecorderReturn
   const timerRef = useRef<NodeJS.Timeout | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const displayStreamRef = useRef<MediaStream | null>(null);
+  const micStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
   const chunkIndexRef = useRef(0);
 
@@ -81,17 +82,24 @@ export function useRecorder(options: UseRecorderOptions = {}): UseRecorderReturn
   }, []);
 
   const stopAllTracks = useCallback(() => {
+    // Close AudioContext first — disconnects all nodes
+    if (audioContextRef.current) {
+      audioContextRef.current.close().catch(() => {});
+      audioContextRef.current = null;
+    }
+    // Stop mixed output stream
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
     }
+    // Stop source streams
     if (displayStreamRef.current) {
       displayStreamRef.current.getTracks().forEach((t) => t.stop());
       displayStreamRef.current = null;
     }
-    if (audioContextRef.current) {
-      audioContextRef.current.close().catch(() => {});
-      audioContextRef.current = null;
+    if (micStreamRef.current) {
+      micStreamRef.current.getTracks().forEach((t) => t.stop());
+      micStreamRef.current = null;
     }
   }, []);
 
@@ -105,8 +113,9 @@ export function useRecorder(options: UseRecorderOptions = {}): UseRecorderReturn
       let combinedStream: MediaStream;
 
       if (captureSystemAudio && isSystemAudioSupported) {
-        // ---- System audio mode ----
-        // Step 1: Get display media (shows Edge share dialog)
+        // ---- System audio + Mic mode (dual capture) ----
+        // MediaRecorder only reliably captures ONE audio track.
+        // Use AudioContext to mix system audio + mic into a single destination track.
         let displayStream: MediaStream;
         try {
           displayStream = await navigator.mediaDevices.getDisplayMedia({
@@ -124,12 +133,7 @@ export function useRecorder(options: UseRecorderOptions = {}): UseRecorderReturn
           return;
         }
 
-        // Check audio tracks
         const sysTracks = displayStream.getAudioTracks();
-        console.log(`[RECORDER] System audio tracks: ${sysTracks.length}`, sysTracks.map(t => ({
-          label: t.label, enabled: t.enabled, muted: t.muted, readyState: t.readyState,
-        })));
-
         if (sysTracks.length === 0) {
           setError('未检测到系统音频。请在共享对话框勾选「共享系统音频」后重试');
           displayStream.getTracks().forEach((t) => t.stop());
@@ -137,21 +141,49 @@ export function useRecorder(options: UseRecorderOptions = {}): UseRecorderReturn
           return;
         }
 
-        // Stop video tracks immediately — they're not needed
+        // Stop video tracks immediately — not needed
         displayStream.getVideoTracks().forEach((t) => t.stop());
 
-        // Use displayStream audio directly — most reliable for system audio capture.
-        // AudioContext mixing can produce malformed webm on some Edge/Chrome versions.
-        combinedStream = displayStream;
+        // Get microphone
+        try {
+          micStreamRef.current = await navigator.mediaDevices.getUserMedia({ audio: true });
+        } catch (micErr) {
+          micStreamRef.current = null;
+          console.log(`[RECORDER] Mic not available, system-audio-only mode: ${micErr}`);
+        }
+
+        // Mix system audio + mic into a single track via AudioContext
+        const audioCtx = new AudioContext({ sampleRate: 16000 });
+        audioContextRef.current = audioCtx;
+
+        const destination = audioCtx.createMediaStreamDestination();
+
+        // Connect system audio
+        const sysSource = audioCtx.createMediaStreamSource(displayStream);
+        sysSource.connect(destination);
+
+        // Connect mic (if available)
+        if (micStreamRef.current && micStreamRef.current.getAudioTracks().length > 0) {
+          const micSource = audioCtx.createMediaStreamSource(micStreamRef.current);
+          micSource.connect(destination);
+          console.log(`[RECORDER] Mic mixed via AudioContext: ${micStreamRef.current.getAudioTracks()[0].label}`);
+        }
+
+        combinedStream = destination.stream;
         streamRef.current = combinedStream;
         setAudioSource("system");
-        console.log(`[RECORDER] Using displayStream audio directly: ${combinedStream.getAudioTracks().length} tracks`);
+        console.log(`[RECORDER] Dual capture: system + ${micStreamRef.current ? 'mic' : 'no mic'}`);
       } else {
         // ---- Mic-only mode ----
         const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
         streamRef.current = stream;
         combinedStream = stream;
         setAudioSource("mic");
+        const micTracks = stream.getAudioTracks();
+        console.log(`[RECORDER] Mic-only mode: ${micTracks.length} tracks`);
+        micTracks.forEach((t, i) => {
+          console.log(`[RECORDER]   Track ${i}: label="${t.label}", enabled=${t.enabled}, muted=${t.muted}`);
+        });
       }
 
       // Set up MediaRecorder on the combined stream
