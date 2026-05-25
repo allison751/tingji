@@ -14,6 +14,8 @@ export interface SummaryResult {
   highlights: string[];
   todos: string[];
   nextActions: string[];
+  speakerInsights?: Record<string, string>;
+  decisions?: string[];
 }
 
 export interface TranscribeResponse {
@@ -27,5 +29,32 @@ export interface TranscribeResponse {
 export interface SummaryResponse {
   success: boolean;
   data?: SummaryResult;
+  error?: string;
+}
+
+export interface TranscriptSegment {
+  id: string;
+  speaker: string;
+  text: string;
+  startTime: number;
+  endTime: number;
+  isPartial: boolean;
+}
+
+export interface StreamChunkResponse {
+  success: boolean;
+  data?: {
+    segments: TranscriptSegment[];
+    fullText: string;
+    duration: number;
+  };
+  error?: string;
+}
+
+export interface StreamStartResponse {
+  success: boolean;
+  data?: {
+    sessionId: string;
+  };
   error?: string;
 }

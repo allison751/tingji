@@ -37,7 +37,9 @@ def find_ffmpeg() -> str | None:
     """查找 ffmpeg 可执行文件"""
     # 优先使用项目自带的 ffmpeg
     candidates = [
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ffmpeg", "bin", "ffmpeg.exe"),
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ffmpeg", "ffmpeg.exe"),
+        os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ffmpeg", "bin", "ffmpeg"),
         os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "ffmpeg", "ffmpeg"),
         "ffmpeg",
         "ffmpeg.exe",

@@ -85,6 +85,8 @@ export async function generateSummary(transcript: string): Promise<SummaryResult
       highlights: Array.isArray(parsed.highlights) ? parsed.highlights : [],
       todos: Array.isArray(parsed.todos) ? parsed.todos : [],
       nextActions: Array.isArray(parsed.nextActions) ? parsed.nextActions : [],
+      speakerInsights: parsed.speakerInsights && typeof parsed.speakerInsights === "object" ? parsed.speakerInsights : undefined,
+      decisions: Array.isArray(parsed.decisions) ? parsed.decisions : undefined,
     };
   } catch (parseError) {
     console.error(`${LOG_PREFIX.ERROR} JSON.parse 失败, 原始内容:`, rawContent);

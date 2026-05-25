@@ -13,6 +13,8 @@ import {
   ChevronDown,
   Loader2,
   RefreshCw,
+  Users,
+  Target,
 } from "lucide-react";
 import type { SummaryResult } from "@/types/recording";
 import { createRecord } from "@/services/storage.service";
@@ -31,6 +33,7 @@ export default function SummaryPage() {
   const [transcript, setTranscript] = useState<string>("");
   const [duration, setDuration] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
+  const [speakerCount, setSpeakerCount] = useState(1);
   const savedRef = useRef(false);
   const [transcriptOpen, setTranscriptOpen] = useState(false);
 
@@ -63,6 +66,8 @@ export default function SummaryPage() {
   useEffect(() => {
     const stored = sessionStorage.getItem("currentTranscript");
     const storedDuration = sessionStorage.getItem("currentDuration");
+    const storedSpeakerCount = sessionStorage.getItem("speakerCount");
+    const isStreamSource = sessionStorage.getItem("streamSource");
 
     if (!stored) {
       setPageState("error");
@@ -73,6 +78,9 @@ export default function SummaryPage() {
     setTranscript(stored);
     if (storedDuration) {
       setDuration(parseInt(storedDuration, 10) || 0);
+    }
+    if (storedSpeakerCount) {
+      setSpeakerCount(parseInt(storedSpeakerCount, 10) || 1);
     }
     fetchSummary(stored);
   }, [fetchSummary]);
@@ -116,7 +124,15 @@ export default function SummaryPage() {
             <h1 className="text-2xl font-bold tracking-tight text-gray-900">
               AI 总结
             </h1>
-            <p className="text-sm text-gray-500">由 DeepSeek 驱动</p>
+            <p className="text-sm text-gray-500">
+              由 DeepSeek 驱动
+              {speakerCount > 1 && (
+                <span className="ml-2 inline-flex items-center gap-1 rounded-full bg-purple-50 px-2 py-0.5 text-[11px] font-medium text-purple-600">
+                  <Users size={10} />
+                  {speakerCount} 位说话人
+                </span>
+              )}
+            </p>
           </div>
         </div>
       </motion.div>
@@ -187,6 +203,61 @@ export default function SummaryPage() {
                     className="flex gap-3 rounded-xl bg-amber-50/50 px-4 py-3 text-sm text-gray-700"
                   >
                     <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-amber-100 text-[11px] font-medium text-amber-600 mt-0.5">
+                      {i + 1}
+                    </span>
+                    {item}
+                  </motion.li>
+                ))}
+              </ul>
+            </AnimatedCard>
+          )}
+
+          {/* Speaker Insights */}
+          {summary.speakerInsights && Object.keys(summary.speakerInsights).length > 0 && (
+            <AnimatedCard delay={0.15}>
+              <div className="flex items-center gap-2.5 mb-4">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-purple-50">
+                  <Users size={15} className="text-purple-600" />
+                </div>
+                <h2 className="text-base font-semibold text-gray-900">说话人分析</h2>
+              </div>
+              <div className="space-y-3">
+                {Object.entries(summary.speakerInsights).map(([speaker, insight], i) => (
+                  <motion.div
+                    key={speaker}
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    transition={{ delay: 0.15 + i * 0.06 }}
+                    className="rounded-xl border border-purple-100 bg-purple-50/30 p-4"
+                  >
+                    <span className="text-xs font-semibold text-purple-700">{speaker}</span>
+                    <p className="mt-1 text-sm text-gray-700">{insight}</p>
+                  </motion.div>
+                ))}
+              </div>
+            </AnimatedCard>
+          )}
+
+          {/* Decisions */}
+          {summary.decisions && summary.decisions.length > 0 && (
+            <AnimatedCard delay={0.18}>
+              <div className="flex items-center gap-2.5 mb-4">
+                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-rose-50">
+                  <Target size={15} className="text-rose-600" />
+                </div>
+                <h2 className="text-base font-semibold text-gray-900">决策与结论</h2>
+                <span className="text-xs text-gray-400">{summary.decisions.length}</span>
+              </div>
+              <ul className="space-y-2">
+                {summary.decisions.map((item, i) => (
+                  <motion.li
+                    key={i}
+                    initial={{ opacity: 0, x: -8 }}
+                    animate={{ opacity: 1, x: 0 }}
+                    transition={{ delay: 0.18 + i * 0.05 }}
+                    className="flex items-start gap-3 rounded-xl px-4 py-3 text-sm text-gray-700 hover:bg-rose-50/30 transition-colors"
+                  >
+                    <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-rose-100 text-[11px] font-medium text-rose-600 mt-0.5">
                       {i + 1}
                     </span>
                     {item}

@@ -49,6 +49,7 @@ const config: Config = {
         "slide-up": "slide-up 0.3s ease-out",
         "slide-in-right": "slide-in-right 0.3s ease-out",
         "waveform": "waveform 1.2s ease-in-out infinite",
+        "listening-pulse": "listening-pulse 1.4s ease-in-out infinite",
       },
       keyframes: {
         "pulse-dot": {
@@ -74,6 +75,10 @@ const config: Config = {
         "waveform": {
           "0%, 100%": { height: "4px" },
           "50%": { height: "16px" },
+        },
+        "listening-pulse": {
+          "0%, 100%": { opacity: "0.3", transform: "scaleY(0.4)" },
+          "50%": { opacity: "1", transform: "scaleY(1)" },
         },
       },
       backdropBlur: {
