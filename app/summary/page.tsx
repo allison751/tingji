@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Users,
   Target,
+  FileDown,
 } from "lucide-react";
 import type { SummaryResult, TranscriptSegment } from "@/types/recording";
 import { createRecord } from "@/services/storage.service";
@@ -21,12 +22,23 @@ import { SummarySkeleton } from "@/components/Skeleton";
 import ErrorMessage from "@/components/ErrorMessage";
 import { AnimatedCard } from "@/components/Badge";
 import TimelineTranscript from "@/components/TimelineTranscript";
+import { exportMarkdown, exportTxt, downloadFile } from "@/lib/export";
+import { useToast } from "@/components/Toast";
 import { cn } from "@/lib/utils";
 
 type PageState = "loading" | "loaded" | "error";
 
+function formatDate(iso: string) {
+  const d = new Date(iso);
+  return `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()} ${d
+    .getHours()
+    .toString()
+    .padStart(2, "0")}:${d.getMinutes().toString().padStart(2, "0")}`;
+}
+
 export default function SummaryPage() {
   const router = useRouter();
+  const { showToast } = useToast();
 
   const [pageState, setPageState] = useState<PageState>("loading");
   const [summary, setSummary] = useState<SummaryResult | null>(null);
@@ -62,6 +74,52 @@ export default function SummaryPage() {
       setPageState("error");
     }
   }, []);
+
+  const handleExport = useCallback(
+    (format: "md" | "txt") => {
+      if (!summary || !transcript) return;
+
+      const now = new Date().toISOString();
+      const title = `${new Date().getMonth() + 1}月${new Date().getDate()}日 录音`;
+      const meta = {
+        title,
+        createdAt: formatDate(now),
+        duration,
+        speakerCount,
+        summary: summary.summary,
+        highlights: summary.highlights,
+      };
+
+      if (segments.length > 0) {
+        if (format === "md") {
+          const { filename, content } = exportMarkdown(segments, meta);
+          downloadFile(filename, content, "text/markdown");
+        } else {
+          const { filename, content } = exportTxt(segments, meta);
+          downloadFile(filename, content, "text/plain");
+        }
+        showToast(`已导出 ${format.toUpperCase()} 文件`, "success");
+        return;
+      }
+
+      // Fallback: plain text export when no segments
+      const ext = format;
+      const content =
+        format === "md"
+          ? `# ${title}\n\n## 转录原文\n\n${transcript}\n\n## AI 总结\n\n${summary.summary}`
+          : `${title}\n\n${transcript}\n\n${summary.summary}`;
+
+      const blob = new Blob([content], { type: format === "md" ? "text/markdown" : "text/plain" });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `${title}.${ext}`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast(`已导出 ${format.toUpperCase()} 文件`, "success");
+    },
+    [summary, transcript, duration, speakerCount, segments, showToast]
+  );
 
   useEffect(() => {
     const stored = sessionStorage.getItem("currentTranscript");
@@ -351,17 +409,25 @@ export default function SummaryPage() {
             className="flex items-center justify-center gap-3 pt-2 pb-6"
           >
             <button
+              onClick={() => handleExport("md")}
+              className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-5 py-3 text-sm font-medium text-gray-700 transition-all hover:bg-gray-50 hover:border-gray-300 active:scale-[0.98]"
+            >
+              <FileDown size={15} />
+              导出 Markdown
+            </button>
+            <button
+              onClick={() => handleExport("txt")}
+              className="inline-flex items-center gap-2 rounded-xl border border-gray-200 bg-white px-5 py-3 text-sm font-medium text-gray-700 transition-all hover:bg-gray-50 hover:border-gray-300 active:scale-[0.98]"
+            >
+              <FileDown size={15} />
+              导出 TXT
+            </button>
+            <button
               onClick={() => router.push("/recording")}
               className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-5 py-3 text-sm font-medium text-white transition-all hover:bg-brand-500 hover:shadow-glow active:scale-[0.98]"
             >
               <RefreshCw size={15} />
-              再次录音
-            </button>
-            <button
-              onClick={() => router.push("/")}
-              className="rounded-xl border border-gray-200 px-5 py-3 text-sm font-medium text-gray-600 transition-all hover:bg-gray-50 active:scale-[0.98]"
-            >
-              返回首页
+              重新录音
             </button>
           </motion.div>
         </div>
