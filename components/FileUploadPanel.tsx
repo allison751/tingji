@@ -30,6 +30,12 @@ interface FileUploadPanelProps {
 const ALLOWED_EXTS = [".mp3", ".wav", ".m4a", ".mp4", ".webm", ".flac", ".ogg", ".aac"];
 const MAX_SIZE = 50 * 1024 * 1024;
 
+function formatPreviewTime(seconds: number): string {
+  const m = Math.floor(seconds / 60);
+  const s = Math.floor(seconds % 60);
+  return `${m.toString().padStart(2, "0")}:${s.toString().padStart(2, "0")}`;
+}
+
 function validateFile(file: File): string | null {
   const ext = "." + file.name.split(".").pop()?.toLowerCase();
   if (!ALLOWED_EXTS.includes(ext)) {
@@ -318,26 +324,55 @@ export default function FileUploadPanel({
               </div>
             )}
 
-            {/* Transcript preview */}
+            {/* Timeline Transcript Preview */}
             <div className="card p-5">
-              <p className="mb-3 text-[11px] font-medium uppercase tracking-wider text-gray-400">
+              <p className="mb-4 text-[11px] font-medium uppercase tracking-wider text-gray-400">
                 转写结果预览
               </p>
-              <div className="max-h-64 overflow-y-auto space-y-2.5">
-                {resultData.segments.slice(0, 12).map((seg, i) => (
-                  <div key={i} className="flex gap-3 text-sm leading-relaxed">
-                    <span className={cn(
-                      "shrink-0 rounded-full px-2 py-0.5 text-[10px] font-medium",
-                      seg.speaker === "Speaker 1" ? "bg-blue-50 text-blue-600" : "bg-amber-50 text-amber-600"
-                    )}>
-                      {seg.speaker}
-                    </span>
-                    <span className="text-gray-700">{seg.text}</span>
-                  </div>
-                ))}
-                {resultData.segments.length > 12 && (
-                  <p className="text-xs text-gray-400 pl-16">
-                    ...还有 {resultData.segments.length - 12} 个段落
+              <div className="max-h-[420px] overflow-y-auto">
+                {resultData.segments.slice(0, 20).map((seg, i) => {
+                  const time = formatPreviewTime(seg.startTime);
+                  const isLast = i === Math.min(resultData.segments.length, 20) - 1;
+                  return (
+                    <div key={i} className="group relative flex gap-3">
+                      {/* Timeline column */}
+                      <div className="flex flex-col items-center w-11 shrink-0">
+                        <span className="text-[11px] font-mono tabular-nums text-gray-400 pt-1 group-hover:text-gray-600 transition-colors">
+                          {time}
+                        </span>
+                        {/* Vertical line */}
+                        {!isLast && (
+                          <div className="w-px flex-1 min-h-[16px] bg-gray-200 mt-1" />
+                        )}
+                      </div>
+
+                      {/* Content */}
+                      <div className={cn(
+                        "flex-1 min-w-0 px-3 py-1.5 rounded-lg transition-colors",
+                        "group-hover:bg-gray-50/60"
+                      )}>
+                        {/* Speaker badge */}
+                        <span className={cn(
+                          "inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-medium mb-1",
+                          seg.speaker === "Speaker 1"
+                            ? "bg-blue-50 text-blue-600"
+                            : seg.speaker === "Speaker 2"
+                              ? "bg-amber-50 text-amber-600"
+                              : "bg-slate-100 text-slate-600"
+                        )}>
+                          {seg.speaker}
+                        </span>
+                        {/* Text */}
+                        <p className="text-sm leading-relaxed text-gray-700">
+                          {seg.text}
+                        </p>
+                      </div>
+                    </div>
+                  );
+                })}
+                {resultData.segments.length > 20 && (
+                  <p className="mt-2 pl-14 text-xs text-gray-400">
+                    ...还有 {resultData.segments.length - 20} 个段落
                   </p>
                 )}
               </div>

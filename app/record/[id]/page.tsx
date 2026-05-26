@@ -13,13 +13,13 @@ import {
   Lightbulb,
   CheckSquare,
   ArrowRight,
-  ChevronDown,
   Loader2,
 } from "lucide-react";
-import type { RecordingRecord, SummaryResult } from "@/types/recording";
+import type { RecordingRecord, SummaryResult, TranscriptSegment } from "@/types/recording";
 import { getRecordById, deleteRecord } from "@/services/storage.service";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { AnimatedCard } from "@/components/Badge";
+import TimelineTranscript from "@/components/TimelineTranscript";
 import { useToast } from "@/components/Toast";
 
 function parseSummary(raw: string): SummaryResult | null {
@@ -28,6 +28,27 @@ function parseSummary(raw: string): SummaryResult | null {
   } catch {
     return null;
   }
+}
+
+function parseTranscriptToSegments(transcript: string): TranscriptSegment[] {
+  if (!transcript) return [];
+  // Parse "[Speaker N]: text" or "[Speaker N]: text\n[Speaker M]: text" format
+  const lines = transcript.split(/\n(?=\[Speaker \d+\]:)/);
+  const segments: TranscriptSegment[] = [];
+  for (let i = 0; i < lines.length; i++) {
+    const match = lines[i].match(/^\[(Speaker \d+)\]:\s*(.+)/s);
+    if (match) {
+      segments.push({
+        id: `rec_seg_${i}`,
+        speaker: match[1],
+        text: match[2].trim(),
+        startTime: i * 5,   // approximate — no precise times in stored records
+        endTime: (i + 1) * 5,
+        isPartial: false,
+      });
+    }
+  }
+  return segments;
 }
 
 export default function RecordDetailPage() {
@@ -39,7 +60,6 @@ export default function RecordDetailPage() {
   const [record, setRecord] = useState<RecordingRecord | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [showDelete, setShowDelete] = useState(false);
-  const [transcriptOpen, setTranscriptOpen] = useState(false);
 
   useEffect(() => {
     const found = getRecordById(id);
@@ -128,6 +148,7 @@ export default function RecordDetailPage() {
   }
 
   const summary = parseSummary(record.summary);
+  const transcriptSegments = parseTranscriptToSegments(record.transcript);
 
   return (
     <div className="mx-auto max-w-3xl">
@@ -262,43 +283,9 @@ export default function RecordDetailPage() {
             </AnimatedCard>
           )}
 
-          {/* Transcript (collapsible) */}
+          {/* Timeline Transcript */}
           <AnimatedCard delay={0.4}>
-            <button
-              onClick={() => setTranscriptOpen(!transcriptOpen)}
-              className="flex w-full items-center justify-between"
-            >
-              <div className="flex items-center gap-2.5">
-                <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gray-100">
-                  <FileText size={15} className="text-gray-500" />
-                </div>
-                <span className="text-sm font-semibold text-gray-900">
-                  转录原文
-                </span>
-              </div>
-              <motion.div
-                animate={{ rotate: transcriptOpen ? 180 : 0 }}
-                transition={{ duration: 0.2 }}
-              >
-                <ChevronDown size={16} className="text-gray-400" />
-              </motion.div>
-            </button>
-            <AnimatePresence>
-              {transcriptOpen && (
-                <motion.div
-                  initial={{ opacity: 0, height: 0 }}
-                  animate={{ opacity: 1, height: "auto" }}
-                  exit={{ opacity: 0, height: 0 }}
-                  className="overflow-hidden"
-                >
-                  <div className="mt-4 rounded-xl bg-gray-50 p-4">
-                    <p className="text-sm leading-relaxed text-gray-600 whitespace-pre-wrap">
-                      {record.transcript}
-                    </p>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            <TimelineTranscript segments={transcriptSegments} />
           </AnimatedCard>
 
           {/* Export */}

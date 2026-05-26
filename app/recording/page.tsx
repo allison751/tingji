@@ -59,10 +59,13 @@ export default function RecordingPage() {
   const isRecording = mode === "stream" && isStreaming && !finalizing;
 
   // ---- Navigation helper ----
-  const goToSummary = useCallback((text: string, dur: number, speakers: number) => {
+  const goToSummary = useCallback((text: string, dur: number, speakers: number, segs?: TranscriptSegment[]) => {
     sessionStorage.setItem("currentTranscript", text);
     sessionStorage.setItem("currentDuration", dur.toString());
     sessionStorage.setItem("speakerCount", speakers.toString());
+    if (segs && segs.length > 0) {
+      sessionStorage.setItem("currentSegments", JSON.stringify(segs));
+    }
     sessionStorage.setItem("streamSource", "true");
     router.push("/summary");
   }, [router]);
@@ -243,6 +246,9 @@ export default function RecordingPage() {
       if (batchResult.summary) {
         sessionStorage.setItem("cachedSummary", batchResult.summary);
       }
+      if (batchResult.segments && batchResult.segments.length > 0) {
+        sessionStorage.setItem("currentSegments", JSON.stringify(batchResult.segments));
+      }
       router.push("/summary");
     }
   }, [batchResult, batchDuration, router]);
@@ -417,7 +423,7 @@ export default function RecordingPage() {
                   </p>
                 </div>
                 <button
-                  onClick={() => goToSummary(streamFullText, streamDuration, speakerCount)}
+                  onClick={() => goToSummary(streamFullText, streamDuration, speakerCount, segments)}
                   className="inline-flex items-center gap-2 rounded-xl bg-emerald-600 px-5 py-2.5 text-sm font-medium text-white transition-all hover:bg-emerald-500 hover:shadow-glow active:scale-[0.98]"
                 >
                   <Sparkles size={15} /> AI 总结
@@ -432,7 +438,7 @@ export default function RecordingPage() {
 
               <div className="flex justify-center gap-3 pt-2 pb-6">
                 <button
-                  onClick={() => goToSummary(streamFullText, streamDuration, speakerCount)}
+                  onClick={() => goToSummary(streamFullText, streamDuration, speakerCount, segments)}
                   className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-6 py-3 text-sm font-medium text-white transition-all hover:bg-brand-500 hover:shadow-glow active:scale-[0.98]"
                 >
                   <Sparkles size={16} /> AI 总结

@@ -10,17 +10,17 @@ import {
   CheckSquare,
   ArrowRight,
   FileText,
-  ChevronDown,
   Loader2,
   RefreshCw,
   Users,
   Target,
 } from "lucide-react";
-import type { SummaryResult } from "@/types/recording";
+import type { SummaryResult, TranscriptSegment } from "@/types/recording";
 import { createRecord } from "@/services/storage.service";
 import { SummarySkeleton } from "@/components/Skeleton";
 import ErrorMessage from "@/components/ErrorMessage";
 import { AnimatedCard } from "@/components/Badge";
+import TimelineTranscript from "@/components/TimelineTranscript";
 import { cn } from "@/lib/utils";
 
 type PageState = "loading" | "loaded" | "error";
@@ -34,8 +34,8 @@ export default function SummaryPage() {
   const [duration, setDuration] = useState<number>(0);
   const [error, setError] = useState<string | null>(null);
   const [speakerCount, setSpeakerCount] = useState(1);
+  const [segments, setSegments] = useState<TranscriptSegment[]>([]);
   const savedRef = useRef(false);
-  const [transcriptOpen, setTranscriptOpen] = useState(false);
 
   const fetchSummary = useCallback(async (text: string) => {
     setPageState("loading");
@@ -81,6 +81,10 @@ export default function SummaryPage() {
     }
     if (storedSpeakerCount) {
       setSpeakerCount(parseInt(storedSpeakerCount, 10) || 1);
+    }
+    const storedSegments = sessionStorage.getItem("currentSegments");
+    if (storedSegments) {
+      try { setSegments(JSON.parse(storedSegments)); } catch {}
     }
     fetchSummary(stored);
   }, [fetchSummary]);
@@ -325,46 +329,19 @@ export default function SummaryPage() {
             </AnimatedCard>
           )}
 
-          {/* Transcript (collapsible) */}
-          {transcript && (
+          {/* Timeline Transcript */}
+          {segments.length > 0 ? (
             <AnimatedCard delay={0.4}>
-              <button
-                onClick={() => setTranscriptOpen(!transcriptOpen)}
-                className="flex w-full items-center justify-between"
-              >
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-gray-100">
-                    <FileText size={15} className="text-gray-500" />
-                  </div>
-                  <span className="text-sm font-semibold text-gray-900">
-                    转录原文
-                  </span>
-                </div>
-                <motion.div
-                  animate={{ rotate: transcriptOpen ? 180 : 0 }}
-                  transition={{ duration: 0.2 }}
-                >
-                  <ChevronDown size={16} className="text-gray-400" />
-                </motion.div>
-              </button>
-              <AnimatePresence>
-                {transcriptOpen && (
-                  <motion.div
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: "auto" }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="overflow-hidden"
-                  >
-                    <div className="mt-4 rounded-xl bg-gray-50 p-4">
-                      <p className="text-sm leading-relaxed text-gray-600 whitespace-pre-wrap">
-                        {transcript}
-                      </p>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              <TimelineTranscript segments={segments} />
             </AnimatedCard>
-          )}
+          ) : transcript ? (
+            <AnimatedCard delay={0.4}>
+              <div className="py-2">
+                <span className="text-xs font-semibold uppercase tracking-wider text-gray-400">转录原文</span>
+                <p className="mt-3 text-sm leading-relaxed text-gray-600 whitespace-pre-wrap">{transcript}</p>
+              </div>
+            </AnimatedCard>
+          ) : null}
 
           {/* Actions */}
           <motion.div

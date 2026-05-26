@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, useCallback } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { User, Loader2, ChevronDown, Clock } from "lucide-react";
+import { User, Loader2, Clock } from "lucide-react";
 import type { TranscriptSegment } from "@/types/recording";
 import { cn } from "@/lib/utils";
 
@@ -271,25 +271,45 @@ export default function TranscriptPanel({
         <div ref={bottomRef} />
       </div>
 
-      {/* Scroll-to-bottom FAB */}
-      <AnimatePresence>
-        {showScrollBtn && (
-          <motion.button
-            initial={{ opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            onClick={() => {
-              bottomRef.current?.scrollIntoView({ behavior: "smooth" });
-              setAutoScroll(true);
-              setShowScrollBtn(false);
-            }}
-            className="absolute bottom-4 left-1/2 z-10 -translate-x-1/2 rounded-full bg-white px-4 py-1.5 text-xs font-medium text-gray-600 shadow-panel border border-gray-200 hover:bg-gray-50 transition-all"
-          >
-            <ChevronDown size={14} className="inline mr-1" />
-            最新
-          </motion.button>
+      {/* Sticky bottom navigation bar */}
+      <div className="relative -mt-px">
+        <AnimatePresence>
+          {showScrollBtn && (
+            <motion.div
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: 6 }}
+              className="absolute bottom-0 left-0 right-0 flex items-center justify-center pb-2"
+            >
+              <button
+                onClick={() => {
+                  bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+                  setAutoScroll(true);
+                  setShowScrollBtn(false);
+                }}
+                className="inline-flex items-center gap-2 h-9 px-4 rounded-full bg-white/85 backdrop-blur-sm border border-slate-200/60 shadow-sm text-xs font-medium text-slate-600 hover:bg-white hover:border-slate-300 hover:shadow transition-all"
+              >
+                <span className="relative flex h-1.5 w-1.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-60" />
+                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-blue-500" />
+                </span>
+                跳转到最新转写
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+        {!showScrollBtn && isRecording && (
+          <div className="flex items-center justify-center pb-2 pointer-events-none">
+            <span className="inline-flex items-center gap-1.5 text-[11px] text-slate-400">
+              <span className="relative flex h-1.5 w-1.5">
+                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-60" />
+                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-red-500" />
+              </span>
+              实时更新中
+            </span>
+          </div>
         )}
-      </AnimatePresence>
+      </div>
     </div>
   );
 }
