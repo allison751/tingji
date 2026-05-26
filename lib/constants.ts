@@ -12,4 +12,4 @@ export const LOG_PREFIX = {
 
 export const MAX_FILE_SIZE = 50 * 1024 * 1024; // 50MB
 export const MAX_TRANSCRIPT_LENGTH = 15000;
-export const ALLOWED_AUDIO_TYPES = ["webm", "wav", "mp3", "flac"];
+export const ALLOWED_AUDIO_TYPES = ["webm", "wav", "mp3", "m4a", "mp4", "flac", "ogg", "aac"];

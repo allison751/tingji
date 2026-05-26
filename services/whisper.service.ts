@@ -130,6 +130,60 @@ export async function transcribeFile(
   return result;
 }
 
+// Full pipeline: upload → process (transcribe + diarize + summary-ready)
+export interface ProcessResult {
+  success: boolean;
+  data?: {
+    segments: Array<{
+      id: string; speaker: string; text: string;
+      startTime: number; endTime: number; isPartial: boolean;
+    }>;
+    fullText: string;
+    duration: number;
+    speakerCount: number;
+  };
+  error?: string;
+}
+
+export async function processUploadedFile(
+  fileId: string,
+  language?: string
+): Promise<ProcessResult> {
+  console.log(`[UPLOAD] Processing file: ${fileId}`);
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 10 * 60_000);
+
+  let response: Response;
+  try {
+    response = await fetch("/api/upload/process", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fileId, language }),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    clearTimeout(timeoutId);
+    if (err instanceof DOMException && err.name === "AbortError") {
+      return { success: false, error: "处理超时，请重试" };
+    }
+    return { success: false, error: "网络连接失败" };
+  } finally {
+    clearTimeout(timeoutId);
+  }
+
+  let text: string;
+  try { text = await response.text(); } catch {
+    return { success: false, error: "无法读取响应" };
+  }
+
+  try {
+    return JSON.parse(text);
+  } catch {
+    return { success: false, error: response.ok ? "结果解析失败" : `服务器错误 (${response.status})` };
+  }
+}
+
 // Kept for backward compatibility (combined upload + transcribe)
 export async function transcribeAudio(
   file: File | Blob,

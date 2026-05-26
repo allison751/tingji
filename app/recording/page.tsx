@@ -4,18 +4,18 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  ArrowLeft, Mic, Upload as UploadIcon, FileAudio, Check,
-  Loader2, Languages, Sparkles, Zap, FileUp,
+  Loader2, Sparkles, Zap, FileUp, FileAudio,
 } from "lucide-react";
 import Recorder from "@/components/Recorder";
-import Upload from "@/components/Upload";
+import FileUploadPanel from "@/components/FileUploadPanel";
+import type { UploadResultData } from "@/components/FileUploadPanel";
 import TranscriptPanel from "@/components/TranscriptPanel";
-import { uploadFile, transcribeFile } from "@/services/whisper.service";
+import { uploadFile, processUploadedFile } from "@/services/whisper.service";
 import { cn } from "@/lib/utils";
 import type { TranscriptSegment } from "@/types/recording";
 
 type RecordingMode = "stream" | "batch";
-type BatchStep = "record" | "upload" | "transcribe";
+type BatchStep = "idle" | "uploading" | "processing" | "done";
 type Language = "zh" | "en" | "auto";
 
 const languageLabels: Record<Language, string> = {
@@ -50,14 +50,11 @@ export default function RecordingPage() {
   const [streamError, setStreamError] = useState<string | null>(null);
 
   // ---- Batch state ----
-  const [batchStep, setBatchStep] = useState<BatchStep>("record");
-  const [audioBlob, setAudioBlob] = useState<Blob | null>(null);
-  const [duration, setDuration] = useState(0);
-  const [uploading, setUploading] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
-  const [fileId, setFileId] = useState<string | null>(null);
-  const [uploadError, setUploadError] = useState<string | null>(null);
-  const [transcribeError, setTranscribeError] = useState<string | null>(null);
+  const [batchStep, setBatchStep] = useState<BatchStep>("idle");
+  const [batchFileId, setBatchFileId] = useState<string | null>(null);
+  const [batchDuration, setBatchDuration] = useState(0);
+  const [batchError, setBatchError] = useState<string | null>(null);
+  const [batchResult, setBatchResult] = useState<UploadResultData | null>(null);
 
   const isRecording = mode === "stream" && isStreaming && !finalizing;
 
@@ -187,51 +184,68 @@ export default function RecordingPage() {
     sessionIdRef.current = null;
   }, []);
 
-  // ---- Batch: upload & transcribe ----
-  const handleBatchUpload = useCallback(async (file: File | Blob, fileName: string) => {
-    setUploading(true);
-    setUploadError(null);
+  // ---- Batch: upload + process ----
+  const handleFileSelect = useCallback(async (file: File) => {
+    setBatchError(null);
+    setBatchStep("uploading");
+
+    // Step 1: Upload file
+    let fid: string;
     try {
-      const result = await uploadFile(file, fileName);
-      if (!result.success || !result.data?.fileId) {
-        setUploadError(result.error || "上传失败");
+      const uploadResult = await uploadFile(file, file.name);
+      if (!uploadResult.success || !uploadResult.data?.fileId) {
+        setBatchError(uploadResult.error || "上传失败");
+        setBatchStep("idle");
         return;
       }
-      setFileId(result.data.fileId);
-      setBatchStep("transcribe");
-    } catch (error) {
-      setUploadError(error instanceof Error ? error.message : "上传失败");
-    } finally {
-      setUploading(false);
+      fid = uploadResult.data.fileId;
+      setBatchFileId(fid);
+      batchFileIdRef.current = fid;
+    } catch (err) {
+      setBatchError(err instanceof Error ? err.message : "上传失败");
+      setBatchStep("idle");
+      return;
     }
-  }, []);
 
-  const handleBatchTranscribe = useCallback(async () => {
-    if (!fileId) return;
-    setTranscribing(true);
-    setTranscribeError(null);
+    // Step 2: Process (transcribe + diarize)
+    setBatchStep("processing");
     try {
-      const result = await transcribeFile(fileId, language);
-      if (!result.success) { setTranscribeError(result.error || "转写失败"); return; }
-      if (!result.data?.transcript) { setTranscribeError("转写结果为空"); return; }
-      sessionStorage.setItem("currentTranscript", result.data.transcript);
-      sessionStorage.setItem("currentDuration", duration.toString());
-      router.push("/summary");
-    } catch (error) {
-      setTranscribeError(error instanceof Error ? error.message : "转写失败");
-    } finally {
-      setTranscribing(false);
-    }
-  }, [fileId, duration, language, router]);
+      const result = await processUploadedFile(fid, language);
+      if (!result.success || !result.data) {
+        setBatchError(result.error || "处理失败");
+        setBatchStep("idle");
+        return;
+      }
 
-  const transcribeStartedRef = useRef(false);
-  useEffect(() => {
-    if (batchStep === "transcribe" && fileId && !transcribeStartedRef.current) {
-      transcribeStartedRef.current = true;
-      handleBatchTranscribe();
+      setBatchResult({
+        segments: result.data.segments,
+        fullText: result.data.fullText,
+        duration: Math.round(result.data.duration),
+        speakerCount: result.data.speakerCount,
+        summary: result.data.summary,
+      });
+      setBatchDuration(Math.round(result.data.duration));
+      setBatchStep("done");
+    } catch (err) {
+      setBatchError(err instanceof Error ? err.message : "转写处理失败");
+      setBatchStep("idle");
     }
-    if (batchStep !== "transcribe") transcribeStartedRef.current = false;
-  }, [batchStep, fileId, handleBatchTranscribe]);
+  }, [language]);
+
+  const batchFileIdRef = useRef<string | null>(null);
+  useEffect(() => { batchFileIdRef.current = batchFileId; }, [batchFileId]);
+
+  const handleBatchViewResult = useCallback(() => {
+    if (batchResult?.fullText) {
+      sessionStorage.setItem("currentTranscript", batchResult.fullText);
+      sessionStorage.setItem("currentDuration", batchDuration.toString());
+      sessionStorage.setItem("speakerCount", batchResult.speakerCount?.toString() || "1");
+      if (batchResult.summary) {
+        sessionStorage.setItem("cachedSummary", batchResult.summary);
+      }
+      router.push("/summary");
+    }
+  }, [batchResult, batchDuration, router]);
 
   // ---- Switch mode: reset ----
   const switchMode = (m: RecordingMode) => {
@@ -245,14 +259,6 @@ export default function RecordingPage() {
     <div className={cn("mx-auto", mode === "stream" && (isStreaming || streamComplete) ? "max-w-3xl" : "max-w-2xl")}>
       {/* Header */}
       <motion.div initial={{ opacity: 0, y: -12 }} animate={{ opacity: 1, y: 0 }} className="mb-6">
-        <button
-          onClick={() => router.push("/")}
-          className="mb-3 inline-flex items-center gap-1.5 text-sm text-gray-500 transition-colors hover:text-gray-700"
-        >
-          <ArrowLeft size={15} />
-          返回
-        </button>
-
         <div className="flex items-center justify-between">
           <div>
             <h1 className="text-2xl font-bold tracking-tight text-gray-900">
@@ -481,117 +487,19 @@ export default function RecordingPage() {
 
       {/* ============ BATCH MODE ============ */}
       {mode === "batch" && (
-        <AnimatePresence mode="wait">
-          {/* Batch: steps */}
-          {(!audioBlob || batchStep === "record") && batchStep !== "upload" && batchStep !== "transcribe" && (
-            <motion.div
-              key="batch-record"
-              initial={{ opacity: 0, x: -20 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0 }}
-            >
-              {/* Steps indicator */}
-              <div className="mb-6 flex items-center justify-center gap-1">
-                {[
-                  { key: "record", label: "录音", icon: Mic },
-                  { key: "upload", label: "上传", icon: UploadIcon },
-                  { key: "transcribe", label: "转写", icon: FileAudio },
-                ].map((s, i) => {
-                  const isActive = batchStep === s.key;
-                  const done = ["upload", "transcribe"].indexOf(batchStep) > i;
-                  const Icon = s.icon;
-                  return (
-                    <div key={s.key} className="flex items-center gap-1">
-                      <div className={cn(
-                        "flex items-center gap-2 rounded-xl px-3 py-1.5 text-sm font-medium transition-all",
-                        isActive && "bg-brand-50 text-brand-700 shadow-sm",
-                        done && "bg-emerald-50 text-emerald-700",
-                        !isActive && !done && "text-gray-400"
-                      )}>
-                        <div className={cn(
-                          "flex h-6 w-6 items-center justify-center rounded-full text-xs",
-                          isActive && "bg-brand-600 text-white",
-                          done && "bg-emerald-500 text-white",
-                          !isActive && !done && "bg-gray-100 text-gray-400"
-                        )}>
-                          {done ? <Check size={13} /> : <Icon size={13} />}
-                        </div>
-                        {s.label}
-                      </div>
-                      {i < 2 && <div className="h-px w-6 bg-gray-200" />}
-                    </div>
-                  );
-                })}
-              </div>
-
-              <Recorder
-                onBack={() => router.push("/")}
-                onComplete={(blob, dur) => {
-                  setAudioBlob(blob);
-                  setDuration(dur);
-                  setBatchStep("upload");
-                }}
-              />
-            </motion.div>
-          )}
-
-          {/* Batch: upload */}
-          {batchStep === "upload" && (
-            <motion.div key="batch-upload" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}>
-              <Upload
-                audioBlob={audioBlob}
-                onUpload={handleBatchUpload}
-                onBack={() => { setBatchStep("record"); setAudioBlob(null); setUploadError(null); }}
-                uploading={uploading}
-              />
-              {uploadError && (
-                <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="mt-4 rounded-2xl border border-red-200 bg-red-50/50 p-4 text-center">
-                  <p className="text-sm text-red-600">{uploadError}</p>
-                </motion.div>
-              )}
-            </motion.div>
-          )}
-
-          {/* Batch: transcribe */}
-          {batchStep === "transcribe" && (
-            <motion.div key="batch-transcribe" initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0 }}>
-              <div className="card p-8 text-center">
-                {transcribing ? (
-                  <div className="flex flex-col items-center gap-4 py-8">
-                    <div className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-50">
-                      <Loader2 size={32} className="animate-spin text-brand-600" />
-                    </div>
-                    <p className="text-base font-semibold text-gray-900">正在转写中...</p>
-                    <p className="text-sm text-gray-500">Whisper 正在处理音频文件</p>
-                  </div>
-                ) : transcribeError ? (
-                  <div className="flex flex-col items-center gap-4 py-6">
-                    <div className="flex h-14 w-14 items-center justify-center rounded-full bg-red-50">
-                      <FileAudio size={24} className="text-red-500" />
-                    </div>
-                    <p className="text-sm font-medium text-gray-900">转写失败</p>
-                    <p className="text-sm text-red-600">{transcribeError}</p>
-                    <div className="flex gap-3">
-                      <button onClick={() => { setTranscribeError(null); handleBatchTranscribe(); }} className="inline-flex items-center gap-1.5 rounded-xl bg-brand-600 px-4 py-2.5 text-sm font-medium text-white hover:bg-brand-500 active:scale-[0.98]">重试</button>
-                      <button onClick={() => { setTranscribeError(null); setBatchStep("upload"); }} className="rounded-xl border border-gray-200 px-4 py-2.5 text-sm font-medium text-gray-600 hover:bg-gray-50 active:scale-[0.98]">返回</button>
-                    </div>
-                  </div>
-                ) : (
-                  <div className="flex flex-col items-center gap-4 py-8">
-                    <div className="flex h-16 w-16 items-center justify-center rounded-full bg-brand-50">
-                      <FileAudio size={28} className="text-brand-600" />
-                    </div>
-                    <p className="text-base font-semibold text-gray-900">文件已上传</p>
-                    <p className="text-sm text-gray-500">点击开始转写</p>
-                    <button onClick={handleBatchTranscribe} className="inline-flex items-center gap-2 rounded-xl bg-brand-600 px-6 py-3 text-sm font-medium text-white hover:bg-brand-500 hover:shadow-glow active:scale-[0.98]">
-                      <FileAudio size={17} /> 开始转写
-                    </button>
-                  </div>
-                )}
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <motion.div
+          initial={{ opacity: 0, x: -20 }}
+          animate={{ opacity: 1, x: 0 }}
+        >
+          <FileUploadPanel
+            onUpload={handleFileSelect}
+            step={batchStep}
+            error={batchError}
+            onDismissError={() => setBatchError(null)}
+            onViewResult={batchStep === "done" ? handleBatchViewResult : undefined}
+            resultData={batchStep === "done" ? batchResult : null}
+          />
+        </motion.div>
       )}
     </div>
   );
