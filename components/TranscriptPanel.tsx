@@ -23,7 +23,8 @@ const speakerPalette = [
   { dot: "bg-violet-500", text: "text-violet-600", bg: "bg-violet-50", border: "border-violet-200", label: "说话人 D" },
 ];
 
-function speakerStyle(speaker: string) {
+function speakerStyle(speaker: string | undefined) {
+  if (!speaker) return speakerPalette[0];
   const idx = parseInt(speaker.replace("Speaker ", "")) - 1;
   return speakerPalette[idx] || speakerPalette[0];
 }
@@ -76,42 +77,48 @@ export default function TranscriptPanel({
   return (
     <div className={cn("flex flex-col", className)}>
       {/* Header bar */}
-      <div className="mb-3 flex items-center justify-between">
-        <div className="flex items-center gap-2">
+      <div className="mb-3 space-y-1.5">
+        <div className="flex items-center justify-between">
           <span className="text-xs font-semibold uppercase tracking-wider text-gray-400 select-none">
-            实时转写
+            {finalizing ? "AI 正在整理完整记录..." : isRecording ? "实时记录（草稿）" : "完整会议记录"}
           </span>
-          {finalizing && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-600">
-              <Loader2 size={10} className="animate-spin" />
-              处理中
-            </span>
-          )}
-          {isRecording && !finalizing && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-medium text-red-600">
-              <span className="relative flex h-1.5 w-1.5">
-                <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-red-400 opacity-75" />
-                <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-red-500" />
+          <div className="flex items-center gap-2">
+            {finalizing && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[10px] font-medium text-amber-600">
+                <Loader2 size={10} className="animate-spin" />
+                AI 优化中
               </span>
-              LIVE
-            </span>
-          )}
-          {!isRecording && !finalizing && segments.length > 0 && (
-            <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-600">
-              <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
-              完成
-            </span>
-          )}
+            )}
+            {isRecording && !finalizing && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-600">
+                <span className="relative flex h-1.5 w-1.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-blue-400 opacity-75" />
+                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-blue-500" />
+                </span>
+                LIVE
+              </span>
+            )}
+            {!isRecording && !finalizing && segments.length > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-medium text-emerald-600">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                已优化
+              </span>
+            )}
+          </div>
         </div>
-
+        {isRecording && !finalizing && (
+          <p className="text-[11px] text-gray-400 leading-relaxed">
+            低延迟实时识别中，录音结束后将自动优化断句与说话人
+          </p>
+        )}
         <div className="flex items-center gap-3 text-[11px] text-gray-400 select-none">
           {duration != null && duration > 0 && (
             <span className="inline-flex items-center gap-1">
               <Clock size={11} />
-              {formatTime(duration)}
+              已识别 {formatTime(duration)}
             </span>
           )}
-          <span>{segments.length} 段</span>
+          {isRecording && <span className="text-blue-400">实时更新中...</span>}
         </div>
       </div>
 

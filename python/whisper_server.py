@@ -31,7 +31,7 @@ if hasattr(sys.stderr, "reconfigure"):
 MODEL_SIZE = os.environ.get("WHISPER_MODEL", "small")  # small / medium / large-v3
 DEVICE = "cpu"
 COMPUTE_TYPE = "int8"      # int8 quantization — best speed on CPU
-BEAM_SIZE = 5              # beam search width for accuracy
+DEFAULT_BEAM = 5           # beam search width — overridable per request
 
 # Language fallback: if auto-detect confidence < this, force zh
 LANG_CONFIDENCE_THRESHOLD = 0.6
@@ -124,7 +124,7 @@ def resolve_language(requested: str, detected: str, confidence: float) -> str | 
     return detected
 
 
-def transcribe_file(model: WhisperModel, file_path: str, language: str) -> dict:
+def transcribe_file(model: WhisperModel, file_path: str, language: str, beam_size: int = DEFAULT_BEAM) -> dict:
     """Transcribe single audio file. Returns {success, transcript, ...}"""
     if not os.path.exists(file_path):
         return {"success": False, "error": f"文件不存在: {file_path}"}
@@ -163,8 +163,8 @@ def transcribe_file(model: WhisperModel, file_path: str, language: str) -> dict:
         segments, info = model.transcribe(
             wav_path,
             language=language if language != "auto" else None,
-            beam_size=BEAM_SIZE,
-            best_of=BEAM_SIZE,
+            beam_size=beam_size,
+            best_of=beam_size,
             vad_filter=True,
             vad_parameters=dict(
                 threshold=0.5,
@@ -228,7 +228,7 @@ def transcribe_file(model: WhisperModel, file_path: str, language: str) -> dict:
                 pass
 
 
-def diarize_file(model: WhisperModel, file_path: str, language: str) -> dict:
+def diarize_file(model: WhisperModel, file_path: str, language: str, beam_size: int = DEFAULT_BEAM) -> dict:
     """Diarize audio file using the loaded model. Returns segments with speaker labels."""
     if not os.path.exists(file_path):
         return {"success": False, "error": f"文件不存在: {file_path}"}
@@ -247,8 +247,8 @@ def diarize_file(model: WhisperModel, file_path: str, language: str) -> dict:
         segments_gen, info = model.transcribe(
             wav_path,
             language=lang_for_whisper,
-            beam_size=BEAM_SIZE,
-            best_of=BEAM_SIZE,
+            beam_size=beam_size,
+            best_of=beam_size,
             vad_filter=True,
             vad_parameters=dict(
                 threshold=0.5,
@@ -387,14 +387,16 @@ def main() -> None:
         elif action == "transcribe":
             file_path = request.get("file", "")
             language = request.get("language", "zh")
-            log(f"转写请求: {file_path} (语言: {language})")
-            result = transcribe_file(model, file_path, language)
+            beam_size = request.get("beam_size", DEFAULT_BEAM)
+            log(f"转写请求: {file_path} (语言: {language}, beam={beam_size})")
+            result = transcribe_file(model, file_path, language, beam_size)
             write_response(result)
         elif action == "diarize":
             file_path = request.get("file", "")
             language = request.get("language", "zh")
-            log(f"Diarize 请求: {file_path} (语言: {language})")
-            result = diarize_file(model, file_path, language)
+            beam_size = request.get("beam_size", DEFAULT_BEAM)
+            log(f"Diarize 请求: {file_path} (语言: {language}, beam={beam_size})")
+            result = diarize_file(model, file_path, language, beam_size)
             write_response(result)
         else:
             write_response({"success": False, "error": f"未知 action: {action}"})

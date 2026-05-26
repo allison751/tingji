@@ -20,6 +20,7 @@ import { getRecordById, deleteRecord } from "@/services/storage.service";
 import ConfirmDialog from "@/components/ConfirmDialog";
 import { AnimatedCard } from "@/components/Badge";
 import TimelineTranscript from "@/components/TimelineTranscript";
+import { exportMarkdown, exportTxt, downloadFile } from "@/lib/export";
 import { useToast } from "@/components/Toast";
 
 function parseSummary(raw: string): SummaryResult | null {
@@ -77,30 +78,55 @@ export default function RecordDetailPage() {
     router.push("/");
   }, [record, router, showToast]);
 
+  // Parse transcript early — must be before handleExport which references it
+  const transcriptSegments = record ? parseTranscriptToSegments(record.transcript) : [];
+
   const handleExport = useCallback(
     (format: "md" | "txt") => {
       if (!record) return;
       const summary = parseSummary(record.summary);
-      const ext = format;
 
+      // Use timeline segments if available, fall back to plain text
+      if (transcriptSegments.length > 0) {
+        const s = parseSummary(record.summary);
+        const meta = {
+          title: record.title,
+          createdAt: formatDate(record.createdAt),
+          duration: record.duration,
+          speakerCount: new Set(transcriptSegments.map(s => s.speaker)).size,
+          summary: s?.summary,
+          highlights: s?.highlights,
+          todos: s?.todos,
+        };
+
+        if (format === "md") {
+          const { filename, content } = exportMarkdown(transcriptSegments, meta);
+          downloadFile(filename, content, "text/markdown");
+        } else {
+          const { filename, content } = exportTxt(transcriptSegments, meta);
+          downloadFile(filename, content, "text/plain");
+        }
+        showToast(`已导出 ${format.toUpperCase()} 文件`, "success");
+        return;
+      }
+
+      // Fallback: plain text export (legacy)
+      const ext = format;
       const content =
         format === "md"
-          ? `# ${record.title}\n\n创建时间: ${formatDate(record.createdAt)}\n录音时长: ${formatDuration(record.duration)}\n\n---\n\n## 转录原文\n\n${record.transcript}\n\n---\n\n## AI 总结\n\n${summary?.summary || record.summary}\n\n${summary?.highlights?.length ? "### 核心重点\n" + summary.highlights.map((h) => "- " + h).join("\n") : ""}\n\n${summary?.todos?.length ? "### 待办事项\n" + summary.todos.map((t, i) => `${i + 1}. ${t}`).join("\n") : ""}`
-          : `${record.title}\n\n${formatDate(record.createdAt)}\n\n转录原文:\n${record.transcript}\n\nAI 总结:\n${summary?.summary || record.summary}`;
+          ? `# ${record.title}\n\n## 转录原文\n\n${record.transcript}\n\n## AI 总结\n\n${summary?.summary || record.summary}`
+          : `${record.title}\n\n${record.transcript}\n\n${summary?.summary || record.summary}`;
 
-      const blob = new Blob([content], {
-        type: format === "md" ? "text/markdown" : "text/plain",
-      });
+      const blob = new Blob([content], { type: format === "md" ? "text/markdown" : "text/plain" });
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
       a.download = `${record.title}.${ext}`;
       a.click();
       URL.revokeObjectURL(url);
-
       showToast(`已导出 ${format.toUpperCase()} 文件`, "success");
     },
-    [record, showToast]
+    [record, transcriptSegments, showToast]
   );
 
   const formatDate = (iso: string) => {
@@ -148,7 +174,6 @@ export default function RecordDetailPage() {
   }
 
   const summary = parseSummary(record.summary);
-  const transcriptSegments = parseTranscriptToSegments(record.transcript);
 
   return (
     <div className="mx-auto max-w-3xl">

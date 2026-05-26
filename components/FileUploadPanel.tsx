@@ -4,9 +4,10 @@ import { useState, useRef, useCallback, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  UploadCloud, Loader2, Check, AlertCircle, ArrowRight, Sparkles,
+  UploadCloud, Loader2, Check, AlertCircle, ArrowRight, Sparkles, FileDown,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { exportMarkdown, exportTxt, downloadFile } from "@/lib/export";
 
 export type UploadStep = "idle" | "uploading" | "processing" | "done";
 
@@ -375,6 +376,41 @@ export default function FileUploadPanel({
                     ...还有 {resultData.segments.length - 20} 个段落
                   </p>
                 )}
+              </div>
+
+              {/* Export buttons */}
+              <div className="mt-4 flex flex-wrap gap-2">
+                <button
+                  onClick={() => {
+                    const { filename, content } = exportMarkdown(resultData.segments, {
+                      title: "文件上传转录",
+                      createdAt: new Date().toLocaleDateString("zh-CN"),
+                      duration: resultData.duration,
+                      speakerCount: resultData.speakerCount,
+                      summary: resultData.summary || undefined,
+                    });
+                    downloadFile(filename, content, "text/markdown");
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50 transition-all"
+                >
+                  <FileDown size={13} />
+                  导出 Markdown
+                </button>
+                <button
+                  onClick={() => {
+                    const { filename, content } = exportTxt(resultData.segments, {
+                      title: "文件上传转录",
+                      createdAt: new Date().toLocaleDateString("zh-CN"),
+                      duration: resultData.duration,
+                      speakerCount: resultData.speakerCount,
+                    });
+                    downloadFile(filename, content, "text/plain");
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 py-2 text-xs font-medium text-gray-600 hover:bg-gray-50 transition-all"
+                >
+                  <FileDown size={13} />
+                  导出 TXT
+                </button>
               </div>
             </div>
           </motion.div>

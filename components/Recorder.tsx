@@ -39,7 +39,7 @@ export default function Recorder({ onComplete, onBack, streaming, onChunk, onSta
     stopRecording,
     resetRecording,
     formatTime,
-  } = useRecorder({ timeslice: streaming ? 6000 : 0, onChunk });
+  } = useRecorder({ timeslice: streaming ? 10000 : 0, onChunk });
 
   const onCompleteRef = useRef(onComplete);
   onCompleteRef.current = onComplete;

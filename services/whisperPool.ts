@@ -11,7 +11,7 @@ import { LOG_PREFIX } from "@/lib/constants";
 
 const IDLE_TIMEOUT = 10 * 60_000; // 10分钟无请求自动关闭进程释放内存
 const REQUEST_TIMEOUT = 30_000; // 单次转写超时
-const MAX_QUEUE = 4;            // 队列积压上限，超出时跳过最旧的请求
+const MAX_QUEUE = 2;            // 队列积压上限，超出时跳过最旧的请求
 
 export interface TranscribeSegment {
   text: string;
@@ -228,7 +228,7 @@ function sendRequest(filePath: string, language: string, resolve: (text: string)
   }, REQUEST_TIMEOUT);
 
   currentRequest = { filePath, language, resolve, timer };
-  const payload = JSON.stringify({ action: "transcribe", file: filePath, language }) + "\n";
+  const payload = JSON.stringify({ action: "transcribe", file: filePath, language, beam_size: 1 }) + "\n";
   process_!.stdin!.write(payload);
 }
 
@@ -314,6 +314,11 @@ export function isReady(): boolean {
   return ready_ && process_ !== null;
 }
 
+/** Check if the pool is overloaded — frontend should skip new chunks */
+export function isBusy(): boolean {
+  return queue.length >= MAX_QUEUE || (currentRequest !== null && queue.length >= 1);
+}
+
 export interface DiarizeSegment {
   id: string;
   speaker: string;
@@ -384,7 +389,7 @@ export function diarize(filePath: string, language: string): Promise<DiarizeResu
 
     let buf = "";
     process_!.stdout?.on("data", onDataWrapper);
-    process_!.stdin!.write(JSON.stringify({ action: "diarize", file: filePath, language }) + "\n");
+    process_!.stdin!.write(JSON.stringify({ action: "diarize", file: filePath, language, beam_size: 5 }) + "\n");
   });
 }
 

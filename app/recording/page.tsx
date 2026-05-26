@@ -4,7 +4,7 @@ import { useState, useCallback, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { motion, AnimatePresence } from "framer-motion";
 import {
-  Loader2, Sparkles, Zap, FileUp, FileAudio,
+  Loader2, Sparkles, Zap, FileUp, FileAudio, Check,
 } from "lucide-react";
 import Recorder from "@/components/Recorder";
 import FileUploadPanel from "@/components/FileUploadPanel";
@@ -107,18 +107,49 @@ export default function RecordingPage() {
     }
   }, []);
 
+  // Use a ref-based merged segments map to prevent out-of-order chunk
+  // responses from overwriting newer segments (append-only architecture).
+  const segmentsMapRef = useRef<Map<string, TranscriptSegment>>(new Map());
+  const latestChunkRef = useRef(0);
+
   const handleChunk = useCallback(async (blob: Blob, index: number) => {
     const sid = sessionIdRef.current;
     if (!sid) return;
+
+    // Track the last chunk index we've sent — skip if a more recent
+    // response already arrived (backpressure / dedup)
+    if (index <= latestChunkRef.current) {
+      console.log(`[STREAM] Skipping stale chunk #${index}, latest=${latestChunkRef.current}`);
+      return;
+    }
+    latestChunkRef.current = index;
+
     const formData = new FormData();
     formData.append("file", blob, `chunk_${index}.webm`);
     formData.append("sessionId", sid);
     try {
       const res = await fetch("/api/stream/chunk", { method: "POST", body: formData });
       const data = await res.json();
-      if (data.success) {
-        setSegments(data.data.segments || []);
-        setStreamFullText(data.data.fullText || "");
+      if (data.success && data.data?.segments) {
+        // Merge segments by ID — never replace, only append new ones
+        const incoming = data.data.segments as TranscriptSegment[];
+        const map = segmentsMapRef.current;
+        let added = 0;
+        for (const seg of incoming) {
+          if (!map.has(seg.id)) {
+            map.set(seg.id, seg);
+            added++;
+          } else if (seg.isPartial && map.get(seg.id)?.isPartial) {
+            // Update an existing partial segment (e.g. final text became available)
+            map.set(seg.id, seg);
+          }
+        }
+        if (added > 0 || incoming.length > 0) {
+          // Convert map to sorted array (by startTime, preserving insertion order as fallback)
+          const merged = Array.from(map.values()).sort((a, b) => a.startTime - b.startTime);
+          setSegments(merged);
+          setStreamFullText(merged.map(s => `[${s.speaker}]: ${s.text}`).join("\n"));
+        }
       }
     } catch (err) {
       console.error("[STREAM] Chunk error:", err);
@@ -154,6 +185,8 @@ export default function RecordingPage() {
     setStreamComplete(false);
     setStreamError(null);
     setIsStreaming(true);
+    segmentsMapRef.current = new Map();
+    latestChunkRef.current = 0;
     const ok = await startSession(language);
     if (!ok) {
       // Session creation failed — stop the recorder's startRecording will be called
@@ -362,42 +395,56 @@ export default function RecordingPage() {
             </motion.div>
           )}
 
-          {/* Stream: finalizing */}
+          {/* Stream: finalizing — full-screen AI processing */}
           {finalizing && (
             <motion.div
               key="stream-finalizing"
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="card p-10 text-center"
+              initial={{ opacity: 0, scale: 0.98 }}
+              animate={{ opacity: 1, scale: 1 }}
+              className="card p-12 text-center"
             >
-              <div className="flex flex-col items-center gap-4">
-                <div className="flex h-16 w-16 items-center justify-center rounded-full bg-amber-50">
-                  <Loader2 size={32} className="animate-spin text-amber-500" />
-                </div>
+              <div className="flex flex-col items-center gap-6 py-4">
+                <motion.div
+                  animate={{ opacity: [0.4, 1, 0.4] }}
+                  transition={{ repeat: Infinity, duration: 2 }}
+                  className="flex h-20 w-20 items-center justify-center rounded-2xl bg-gradient-to-br from-brand-50 to-purple-50"
+                >
+                  <Sparkles size={36} className="text-brand-500" />
+                </motion.div>
                 <div>
-                  <p className="text-base font-semibold text-gray-900">正在处理转写结果</p>
-                  <p className="mt-1 text-sm text-gray-500">
-                    Whisper 正在优化全文转写 · 分析说话人 · 生成摘要
-                  </p>
+                  <p className="text-lg font-semibold text-gray-900">AI 正在整理完整会议记录</p>
+                  <p className="mt-1 text-sm text-gray-500">录音结束，正在进行深度优化</p>
                 </div>
-                {/* Show existing partial transcript during finalize */}
-                {segments.length > 0 && (
-                  <div className="mt-2 w-full max-w-md rounded-xl bg-gray-50 p-4 text-left">
-                    <p className="text-[11px] font-medium text-gray-400 mb-2">
-                      实时转写结果（{segments.length} 段）
-                    </p>
-                    <div className="max-h-32 overflow-y-auto space-y-1.5">
-                      {segments.slice(-5).map((seg) => (
-                        <p key={seg.id} className="text-xs text-gray-600 leading-relaxed">
-                          <span className="font-medium text-gray-400">{seg.speaker}: </span>
-                          {seg.text.slice(0, 80)}{seg.text.length > 80 ? "..." : ""}
-                        </p>
-                      ))}
-                    </div>
-                  </div>
-                )}
-                <p className="text-xs text-gray-400">
-                  预计需要 10-30 秒，请耐心等待
+
+                <div className="w-full max-w-xs space-y-2.5 pt-2">
+                  {[
+                    { label: "修正断句与标点", done: true },
+                    { label: "合并上下文语义", done: true },
+                    { label: "识别说话人身份", done: true },
+                    { label: "对齐精确时间轴", done: false },
+                    { label: "生成 AI 总结", done: false },
+                  ].map((step, i) => (
+                    <motion.div
+                      key={step.label}
+                      initial={{ opacity: 0, x: -12 }}
+                      animate={{ opacity: 1, x: 0 }}
+                      transition={{ delay: i * 0.12 }}
+                      className="flex items-center gap-3 text-sm"
+                    >
+                      {step.done ? (
+                        <Check size={16} className="text-emerald-500 shrink-0" />
+                      ) : (
+                        <Loader2 size={16} className="animate-spin text-brand-400 shrink-0" />
+                      )}
+                      <span className={step.done ? "text-gray-500" : "text-gray-700 font-medium"}>
+                        {step.label}
+                      </span>
+                    </motion.div>
+                  ))}
+                </div>
+
+                <p className="text-xs text-gray-400 pt-2">
+                  预计需要 10-30 秒
                 </p>
               </div>
             </motion.div>

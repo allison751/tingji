@@ -19,7 +19,8 @@ const speakerPalette = [
   { dot: "bg-violet-500", text: "text-violet-700", bg: "bg-violet-50", badge: "bg-violet-100 text-violet-700" },
 ];
 
-function speakerStyle(speaker: string) {
+function speakerStyle(speaker: string | undefined) {
+  if (!speaker) return speakerPalette[0];
   const idx = parseInt(speaker.replace("Speaker ", "")) - 1;
   return speakerPalette[idx % speakerPalette.length] || speakerPalette[0];
 }
@@ -54,12 +55,13 @@ export default function TimelineTranscript({
     (s) => currentTime >= s.startTime && currentTime < s.endTime
   );
 
-  // Auto-scroll to active segment
+  // Auto-scroll to active segment (only during active playback)
+  const isPlaying = audioRef?.current && !audioRef.current.paused;
   useEffect(() => {
-    if (autoScroll && activeIndex >= 0) {
+    if (autoScroll && activeIndex >= 0 && isPlaying) {
       activeRef.current?.scrollIntoView({ behavior: "smooth", block: "center" });
     }
-  }, [activeIndex, autoScroll]);
+  }, [activeIndex, autoScroll, isPlaying]);
 
   // Track manual scroll
   const handleScroll = useCallback(() => {

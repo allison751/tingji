@@ -8,7 +8,7 @@ import { LOG_PREFIX } from "@/lib/constants";
 import { transcribe } from "@/services/whisperPool";
 import type { TranscriptSegment } from "@/types/recording";
 
-const CHUNK_DURATION = 6;    // seconds per chunk (matches frontend timeslice)
+const CHUNK_DURATION = 10;   // seconds per chunk (matches frontend timeslice)
 const EXTRACT_SECS = 6;      // extract this many seconds for transcription
 const WAV_BYTES_PER_SEC = 16000 * 1 * 2; // 16kHz mono 16-bit = 32000 bytes/s
 
